@@ -15,22 +15,32 @@
       return out;
     } catch (e) { return ''; }
   }
-
-  async function loadSeq(prefix, count) {
-    var out = [];
-    for (var i = 1; i <= count; i++) {
-      var id = ('00' + i).slice(-3);
-      var r = await fetch(base + 'tv/' + prefix + '-' + id + '.txt', {cache: 'no-store'});
-      if (!r.ok) throw new Error(prefix + ' part ' + id);
-      out.push(expandPart(await r.text()));
+  function fetchParts(folder, prefix, count, batch){
+    var parts = new Array(count);
+    function batchRun(start){
+      var jobs = [];
+      for (var i = start; i < start + batch && i <= count; i++) {
+        (function(idx){
+          jobs.push(fetch(folder + '/' + prefix + ('00' + idx).slice(-3) + '.txt').then(function(r){
+            if (!r.ok) throw new Error('part ' + idx);
+            return r.text().then(function(t){ parts[idx - 1] = expandPart(t); });
+          }));
+        })(i);
+      }
+      return Promise.all(jobs);
     }
-    return out.join('');
+    var p = Promise.resolve();
+    for (var s = 1; s <= count; s += batch) {
+      (function(start){ p = p.then(function(){ return batchRun(start); }); })(s);
+    }
+    return p.then(function(){ return parts.join(''); });
   }
+
   try {
     var T = {
-      t1: await loadSeq('t1', 18),
-      t2: await loadSeq('t2', 18),
-      t3: await loadSeq('t3', 13)
+      t1: await fetchParts(base + 'tv', 't1-', 18, 18),
+      t2: await fetchParts(base + 'tv', 't2-', 18, 18),
+      t3: await fetchParts(base + 'tv', 't3-', 13, 13)
     };
     window.__thumbs = T;
     var v = document.getElementById('clip-vid-1');
